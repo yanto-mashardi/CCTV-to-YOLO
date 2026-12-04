@@ -46,9 +46,21 @@ if ! nginx -t || ! systemctl reload nginx; then
     rollback
     exit 1
 fi
-if ! curl --fail --silent --show-error --max-time 20 --resolve "$DOMAIN:443:127.0.0.1" \
-    -H 'Content-Type: application/json' --data '{"event_list":[],"test":"https-probe"}' \
-    "https://$DOMAIN/api/cctv/events/bengkalis/$CCTV_ALARM_TOKEN"; then
+# Nginx reload is asynchronous; old workers can briefly return 404.
+verified=false
+for attempt in {1..8}; do
+    sleep 2
+    if response=$(curl --fail --silent --show-error --max-time 10 --resolve "$DOMAIN:443:127.0.0.1" \
+        -H 'Content-Type: application/json' --data '{"event_list":[],"test":"https-probe"}' \
+        "https://$DOMAIN/api/cctv/events/bengkalis/$CCTV_ALARM_TOKEN" 2>/dev/null) &&
+        [[ "$response" == '{"ok": true, "images": 0}' ]]; then
+        printf '%s\n' "$response"
+        verified=true
+        break
+    fi
+    echo "Waiting for HTTPS receiver (attempt $attempt/8)"
+done
+if [[ "$verified" != true ]]; then
     echo "HTTPS probe failed; restoring previous Nginx configuration." >&2
     rollback
     exit 1
