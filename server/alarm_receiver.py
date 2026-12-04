@@ -41,12 +41,16 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def reply(self, code, value):
+        print(f"HTTP {code}; method={self.command}; type={self.headers.get('Content-Type', '').split(';')[0]}; bytes={self.headers.get('Content-Length', '0')}", flush=True)
         data = json.dumps(value).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def do_GET(self):
+        return self.reply(405, {"ok": False})
 
     def do_POST(self):
         if not hmac.compare_digest(self.path, "/api/cctv/events/bengkalis/" + os.environ["CCTV_ALARM_TOKEN"]):
@@ -59,7 +63,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(body) != size:
                 raise ValueError("Incomplete body")
             metadata, images = parse_report(self.headers.get("Content-Type", ""), body)
-        except (ValueError, OSError):
+        except (ValueError, OSError) as exc:
+            print(f"Report parsing failed: {type(exc).__name__}", flush=True)
             return self.reply(400, {"ok": False})
         try:
             day = datetime.now().astimezone().strftime("%Y%m%d")
